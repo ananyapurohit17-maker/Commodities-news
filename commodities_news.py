@@ -204,6 +204,10 @@ for _name, _q in {
     "Cocudakl": "cocudakl OR \"cottonseed oil cake\"", "Pepper": "\"black pepper\"",
     "Chilli": "chilli OR chillies", "Nickel": "nickel price OR LME nickel", "Lead": "LME lead OR \"lead prices\"",
     "Guar Seed": "\"guar seed\" OR guarseed", "Guar Gum": "\"guar gum\" OR guargum", "Turmeric": "turmeric price",
+    "Chana": "chana OR chickpea price", "Moong": "moong price OR \"green gram\"", "Soya Oil": "\"soya oil\" OR \"soybean oil\" OR soyoil",
+    "Castor": "castor seed OR \"castor oil\" price", "Mentha Oil": "\"mentha oil\"", "Rice": "rice price export",
+    "Wheat": "wheat price", "Maize": "maize price", "Cotton": "cotton price", "Zinc": "LME zinc OR zinc prices",
+    "Natural Gas": "natural gas price", "Dollar": "\"dollar index\" OR USDINR OR rupee dollar",
     "Gold": "gold price MCX", "Silver": "silver price MCX", "Crude Oil": "crude oil price",
 }.items():
     FEEDS[f"Month - {_name}"] = gnews(f"({_q}) when:30d")
@@ -216,7 +220,7 @@ for _name, _q in {
 SPECIFIC_TAGS = {
     "Gold": r"\bgold\b|bullion",
     "Silver": r"\bsilver\b",
-    "Crude Oil": r"\bcrude\b|\bbrent\b|\bwti\b|\bopec\b|(?<!palm )(?<!soybean )(?<!soy )(?<!soya )(?<!mustard )(?<!edible )(?<!coconut )(?<!sunflower )(?<!groundnut )\boil\b(?! palm)",
+    "Crude Oil": r"\bcrude\b|\bbrent\b|\bwti\b|\bopec\b|(?<!palm )(?<!soybean )(?<!soy )(?<!soya )(?<!mustard )(?<!edible )(?<!coconut )(?<!sunflower )(?<!castor )(?<!mentha )(?<!groundnut )\boil\b(?! palm)",
     "Natural Gas": r"\bnatural gas\b|\blng\b|\bttf\b|henry hub",
     "Copper": r"\bcopper\b",
     "Aluminium": r"\balumini?um\b",
@@ -227,8 +231,14 @@ SPECIFIC_TAGS = {
     "Guar Seed": r"\bguar ?seeds?\b",
     "Guar Gum": r"\bguar ?gum\b",
     "Guar": r"\bguar\b(?! ?(seed|gum))",
+    "Chana": r"\bchana\b|\bchick ?peas?\b",
+    "Moong": r"\bmoong\b|\bgreen gram\b",
+    "Soya Oil": r"\bsoy(a|bean)? ?oil\b",
+    "Castor": r"\bcastor ?(seeds?|oil|meal|futures|prices?)\b",
+    "Mentha Oil": r"\bmentha\b",
+    "Dollar": r"\bdollar index\b|\bdxy\b|\busd ?/?inr\b|\brupee\b|\b(us )?dollar (rises?|falls?|gains?|slips?|steadies|weakens?|strengthens?|firms?|eases?)\b",
     "Dhaniya": r"\bdhaniya\b|\bcoriander\b",
-    "Cardamom": r"\bcardamom\b|\belaichi\b",
+    "Cardamom": r"\bcardamom\b|\belaichi\b|\bilaichi\b",
     "Cocudakl": r"\bcocudakl\b|\bcotton ?seed ?(oil ?)?cake\b",
     "Pepper": r"\bblack pepper\b|\bpepper (prices?|futures|exports?|imports?|crop|output|production|market)\b",
     "Chilli": r"\bchill?i(es|s)?\b",
@@ -237,8 +247,8 @@ SPECIFIC_TAGS = {
     "Jeera": r"\bjeera\b|\bcumin\b",
     "Sugar": r"\bsugar\b",
     "Wheat": r"\bwheat\b",
-    "Soybean": r"\bsoybeans?\b|\bsoya\b",
-    "Corn": r"\bcorn\b|\bmaize\b",
+    "Soybean": r"\bsoybeans?\b(?! oil)|\bsoya\b(?! ?oil)",
+    "Maize": r"\bcorn\b|\bmaize\b",
     "Rice": r"\brice\b",
     "Mustard": r"\bmustard\b|\brapeseed\b|\bcanola\b",
     "Palm Oil": r"\bpalm oil\b",
@@ -247,8 +257,9 @@ SPECIFIC_TAGS = {
 }
 
 AGRI_TAGS = {
-    "Cotton", "Guar", "Guar Seed", "Guar Gum", "Dhaniya", "Cardamom", "Cocudakl", "Pepper", "Chilli", "Turmeric", "Jeera", "Sugar", "Wheat",
-    "Soybean", "Corn", "Rice", "Mustard", "Palm Oil", "Coffee", "Cocoa",
+    "Cotton", "Chana", "Moong", "Soya Oil", "Castor", "Mentha Oil", "Guar", "Guar Seed", "Guar Gum", "Dhaniya", "Cardamom", "Cocudakl", "Pepper", "Chilli",
+        "Chana", "Moong", "Soya Oil", "Castor", "Mentha Oil", "Turmeric", "Jeera", "Sugar", "Wheat",
+    "Soybean", "Maize", "Rice", "Mustard", "Palm Oil", "Coffee", "Cocoa",
 }
 METAL_TAGS = {"Gold", "Silver", "Copper", "Aluminium", "Zinc", "Nickel", "Steel", "Lead"}
 ENERGY_TAGS = {"Crude Oil", "Natural Gas"}
@@ -293,7 +304,7 @@ def classify_story(title, summary):
     title_l = title.lower()
     text = f"{title} {summary}".lower()
 
-    if re.search(JUNK, title_l, re.I) or len(title.split()) < 4:
+    if re.search(JUNK, title_l, re.I) or len(title.split()) < 3:
         return [], "Other"
 
     if re.search(EXCLUDE, title_l, re.I) or re.search(OFF_TOPIC, title_l, re.I):
@@ -337,6 +348,8 @@ def classify_story(title, summary):
         group = "Energy"
     elif any(x in METAL_TAGS for x in tags):
         group = "Metals"
+    elif "Dollar" in tags:
+        group = "Currency"
     elif generic_title:
         group = "Commodities"
         tags = ["Commodities"]
@@ -1385,12 +1398,13 @@ def write_html(items):
         side_html = '<div style="padding:30px 0;color:#888">No additional stories.</div>'
 
     # Buttons are generated from groups + most useful commodity tags.
-    groups = ["All", "Agri", "Metals", "Energy", "Commodities"]
+    groups = ["All", "Agri", "Metals", "Energy", "Currency", "Commodities"]
     preferred_tags = [
         "Gold", "Silver", "Crude Oil", "Natural Gas", "Copper", "Aluminium",
         "Zinc", "Nickel", "Lead", "Guar Seed", "Guar Gum", "Dhaniya", "Cardamom",
         "Cocudakl", "Pepper", "Chilli", "Cotton", "Guar", "Turmeric", "Jeera", "Sugar", "Wheat",
-        "Soybean", "Corn", "Rice", "Mustard", "Palm Oil", "Coffee", "Cocoa",
+        "Soybean", "Maize", "Rice", "Mustard", "Palm Oil", "Coffee", "Cocoa",
+     "Chana", "Moong", "Soya Oil", "Castor", "Mentha Oil", "Dollar",
     ]
 
     present_groups = {i["group"] for i in items}
@@ -1398,7 +1412,7 @@ def write_html(items):
 
     filters = ["All"]
     filters += [g for g in groups[1:] if g in present_groups]
-    filters += [t for t in preferred_tags if t in present_tags]
+    filters += preferred_tags  # always show every commodity button
 
     buttons = "".join(
         f'<button class="filter {"on" if name == "All" else ""}" '
