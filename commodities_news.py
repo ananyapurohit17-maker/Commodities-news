@@ -32,8 +32,11 @@ OUT = "docs/index.html"
 CACHE = "docs/summary_cache.json"
 
 SUMMARY_MAX = 430
-MAX_STORIES = 180
-MAX_AGE_DAYS = 5
+MAX_STORIES = 400      # new candidates per run
+ARCHIVE_DAYS = 31
+ARCHIVE_MAX = 2500
+PER_SOURCE_PER_DAY = 6
+MAX_AGE_DAYS = ARCHIVE_DAYS
 
 # Google News items must be publisher-verified before display.
 MAX_ENRICH_PER_RUN = 180
@@ -196,6 +199,16 @@ FEEDS = {
 }
 
 
+for _name, _q in {
+    "Jeera": "jeera OR cumin", "Dhaniya": "dhaniya OR coriander", "Cardamom": "cardamom OR elaichi",
+    "Cocudakl": "cocudakl OR \"cottonseed oil cake\"", "Pepper": "\"black pepper\"",
+    "Chilli": "chilli OR chillies", "Nickel": "nickel price OR LME nickel", "Lead": "LME lead OR \"lead prices\"",
+    "Guar Seed": "\"guar seed\" OR guarseed", "Guar Gum": "\"guar gum\" OR guargum", "Turmeric": "turmeric price",
+    "Gold": "gold price MCX", "Silver": "silver price MCX", "Crude Oil": "crude oil price",
+}.items():
+    FEEDS[f"Month - {_name}"] = gnews(f"({_q}) when:30d")
+
+
 # ---------------------------------------------------------------------
 # CLASSIFICATION
 # ---------------------------------------------------------------------
@@ -203,7 +216,7 @@ FEEDS = {
 SPECIFIC_TAGS = {
     "Gold": r"\bgold\b|bullion",
     "Silver": r"\bsilver\b",
-    "Crude Oil": r"\bcrude\b|\bbrent\b|\bwti\b|\bopec\+?\b|\boil prices?\b",
+    "Crude Oil": r"\bcrude\b|\bbrent\b|\bwti\b|\bopec\b|(?<!palm )(?<!soybean )(?<!soy )(?<!soya )(?<!mustard )(?<!edible )(?<!coconut )(?<!sunflower )(?<!groundnut )\boil\b(?! palm)",
     "Natural Gas": r"\bnatural gas\b|\blng\b|\bttf\b|henry hub",
     "Copper": r"\bcopper\b",
     "Aluminium": r"\balumini?um\b",
@@ -211,7 +224,15 @@ SPECIFIC_TAGS = {
     "Nickel": r"\bnickel\b",
     "Steel": r"\bsteel\b|\biron ore\b",
     "Cotton": r"\bcotton\b",
-    "Guar": r"\bguar\b",
+    "Guar Seed": r"\bguar ?seeds?\b",
+    "Guar Gum": r"\bguar ?gum\b",
+    "Guar": r"\bguar\b(?! ?(seed|gum))",
+    "Dhaniya": r"\bdhaniya\b|\bcoriander\b",
+    "Cardamom": r"\bcardamom\b|\belaichi\b",
+    "Cocudakl": r"\bcocudakl\b|\bcotton ?seed ?(oil ?)?cake\b",
+    "Pepper": r"\bblack pepper\b|\bpepper (prices?|futures|exports?|imports?|crop|output|production|market)\b",
+    "Chilli": r"\bchill?i(es|s)?\b",
+    "Lead": r"\blme lead\b|\blead (prices?|futures|ingots?|smelters?|inventor\w+|concentrate|output|metal)\b|\bzinc (and|&) lead\b",
     "Turmeric": r"\bturmeric\b|\bhaldi\b",
     "Jeera": r"\bjeera\b|\bcumin\b",
     "Sugar": r"\bsugar\b",
@@ -226,10 +247,10 @@ SPECIFIC_TAGS = {
 }
 
 AGRI_TAGS = {
-    "Cotton", "Guar", "Turmeric", "Jeera", "Sugar", "Wheat",
+    "Cotton", "Guar", "Guar Seed", "Guar Gum", "Dhaniya", "Cardamom", "Cocudakl", "Pepper", "Chilli", "Turmeric", "Jeera", "Sugar", "Wheat",
     "Soybean", "Corn", "Rice", "Mustard", "Palm Oil", "Coffee", "Cocoa",
 }
-METAL_TAGS = {"Gold", "Silver", "Copper", "Aluminium", "Zinc", "Nickel", "Steel"}
+METAL_TAGS = {"Gold", "Silver", "Copper", "Aluminium", "Zinc", "Nickel", "Steel", "Lead"}
 ENERGY_TAGS = {"Crude Oil", "Natural Gas"}
 
 AGRI_CONTEXT = (
@@ -254,12 +275,28 @@ EXCLUDE = (
 )
 
 
+JUNK = r"\|\s*tag\b|\w\+\w+\+\w|\btag\s*\||\barchives?\s*$"
+OFF_TOPIC = (
+    r"silver lining|golden (opportunity|era|jubilee|temple|globe|age)|gold standard|kaftan|outfit|"
+    r"\bwore\b|fashion week|iphone|contest|lucky draw|\bwin (a )?(gold|silver)|recipe|"
+    r"smuggl|seized|theft|robbery|pepper spray|dr\.? pepper|bell pepper"
+)
+BULLION_CONTEXT = (
+    r"price|\brates?\b|rall|\bfall|\bfell|\bgain|slip|\bris|\brose|surge|drop|"
+    r"mcx|comex|\betfs?\b|import|export|demand|supply|ounce|\boz\b|bullion|futures|record|"
+    r"\bhigh\b|\blow\b|central bank|reserve|outlook|forecast|duty|mine|steady|outlook"
+)
+
+
 def classify_story(title, summary):
     """Keep only genuine commodity-market stories."""
     title_l = title.lower()
     text = f"{title} {summary}".lower()
 
-    if re.search(EXCLUDE, text, re.I):
+    if re.search(JUNK, title_l, re.I) or len(title.split()) < 4:
+        return [], "Other"
+
+    if re.search(EXCLUDE, title_l, re.I) or re.search(OFF_TOPIC, title_l, re.I):
         return [], "Other"
 
     title_tags = []
@@ -278,10 +315,15 @@ def classify_story(title, summary):
         if not re.search(AGRI_CONTEXT, text, re.I):
             return [], "Other"
 
+    # Bullion needs market context in the headline itself.
+    if title_tags and set(title_tags) <= {"Gold", "Silver"} and not re.search(BULLION_CONTEXT, title_l):
+        return [], "Other"
+
     # Reject equity/IPO/corporate-result headlines.
     if re.search(
-        r"\b(ipo|stock|stocks|shares|equity|equities|sensex|nifty|dividend|"
-        r"earnings|quarterly results|market cap|brokerage target|price target)\b",
+        r"\b(ipo|shares|equity|equities|sensex|nifty|dividend|earnings|"
+        r"quarterly results|market cap|brokerage target|share price|stock price)\b|"
+        r"\bstocks? to (buy|sell|watch)\b",
         title_l, re.I
     ):
         return [], "Other"
@@ -541,6 +583,45 @@ def load_cache():
 MIN_DT = datetime(1970, 1, 1, tzinfo=timezone.utc)
 
 
+def title_key(title):
+    return re.sub(r"[^a-z0-9]", "", title.lower())
+
+
+def load_archive():
+    try:
+        with open(CACHE, encoding="utf-8") as f:
+            rows = json.load(f).get("_archive", [])
+        for r in rows:
+            r["dt"] = parse_dt(r["dt"])
+        return [r for r in rows if r["dt"]]
+    except Exception:
+        return []
+
+
+def merge_archive(new, old):
+    """Merge, re-filter, drop near-duplicates and cap each source per day."""
+    cutoff = datetime.now(timezone.utc) - timedelta(days=ARCHIVE_DAYS)
+    kept, seen, per_day = [], set(), {}
+    for item in list(new) + list(old):
+        key = title_key(item["title"])
+        if key in seen or item["dt"] < cutoff:
+            continue
+        tags, group = classify_story(item["title"], item["summary"])
+        if not tags:
+            continue
+        day = (item["source"], item["dt"].astimezone(IST).date())
+        words = set(re.findall(r"[a-z]{3,}", item["title"].lower()))
+        same = per_day.setdefault(day, [])
+        if len(same) >= PER_SOURCE_PER_DAY or any(
+            len(words & w) / max(1, len(words | w)) > 0.6 for w in same
+        ):
+            continue
+        same.append(words)
+        seen.add(key)
+        kept.append(dict(item, tags=tags, group=group))
+    return sorted(kept, key=lambda x: x["dt"], reverse=True)[:ARCHIVE_MAX]
+
+
 def fetch_all():
     items = []
 
@@ -665,8 +746,10 @@ def fetch_all():
         )
 
         # Cached entries are always reusable. New network lookups obey budget.
-        if (info is None or "pub" not in info) and within_budget:
+        if (info is None or (not info.get("pub") and info.get("tries", 0) < 3)) and within_budget:
+            tries = (info or {}).get("tries", 0)
             info = timed(fetch_article_info, item["glink"], PER_ARTICLE_SEC)
+            info["tries"] = tries + 1
             cache[item["glink"]] = info
             fetched += 1
             fails = 0 if info.get("url") else fails + 1
@@ -687,6 +770,8 @@ def fetch_all():
                 item["verified"] = True
             elif info.get("fail") and fetched <= 12:
                 print(f"[verify-fail] {item['source']} | {item['title'][:40]} | {info['fail']}")
+
+    old_archive = load_archive()
 
     # Save only current Google items.
     try:
@@ -711,7 +796,23 @@ def fetch_all():
     # rather than silently dropped. This matters because publisher-date
     # verification routinely fails from shared/cloud IPs like GitHub's.
     out = [i for i in out if i["dt"] is not None and i["dt"] >= cutoff]
-    out = sorted(out, key=lambda x: x["dt"], reverse=True)[:MAX_STORIES]
+    out = merge_archive(sorted(out, key=lambda x: x["dt"], reverse=True), old_archive)
+
+    fields = ("source", "title", "link", "summary", "tags", "group", "verified", "google", "image")
+    try:
+        try:
+            with open(CACHE, encoding="utf-8") as f:
+                data = json.load(f)
+        except Exception:
+            data = {"_v": CACHE_VERSION}
+        data["_archive"] = [
+            dict({k: i[k] for k in fields}, dt=i["dt"].isoformat()) for i in out
+        ]
+        os.makedirs(os.path.dirname(CACHE), exist_ok=True)
+        with open(CACHE, "w", encoding="utf-8") as f:
+            json.dump(data, f)
+    except Exception as exc:
+        print(f"[!] Archive not saved: {exc}")
 
     for item in out:
         item["ago"] = time_ago(item["dt"])
@@ -1141,7 +1242,10 @@ const sourceFilter=document.getElementById('sourceFilter');
 
 let active='All';
 
+const period=document.getElementById('period');
+
 function applyFilters(){
+  const since=Date.now()/1000-Number(period.value)*86400;
   const q=(search.value||'').trim().toLowerCase();
   const selectedSource=(sourceFilter?.value||'All');
 
@@ -1159,7 +1263,7 @@ function applyFilters(){
     const sourceOK = selectedSource==='All' || source===selectedSource;
     const searchOK=!q || blob.includes(q);
 
-    card.style.display=(categoryOK && sourceOK && searchOK)?'':'none';
+    card.style.display=(categoryOK && sourceOK && searchOK && Number(card.dataset.ts)>=since)?'':'none';
   });
 
   const visible=cards.filter(c=>c.style.display!=='none').length;
@@ -1176,6 +1280,8 @@ buttons.forEach(btn=>{
 });
 
 search.addEventListener('input',applyFilters);
+period.addEventListener('change',applyFilters);
+applyFilters();
 if(sourceFilter) sourceFilter.addEventListener('change',applyFilters);
 """
 
@@ -1220,7 +1326,7 @@ def render_card(item):
     )
 
     return (
-        f'<article class="card" '
+        f'<article class="card" data-ts="{int(item["dt"].timestamp())}" '
         f'data-group="{esc(item["group"])}" data-source="{esc(item["source"])}" '
         f'data-tags="{esc("|".join(item["tags"]))}" '
         f'data-search="{esc(search_blob)}">'
@@ -1282,7 +1388,8 @@ def write_html(items):
     groups = ["All", "Agri", "Metals", "Energy", "Commodities"]
     preferred_tags = [
         "Gold", "Silver", "Crude Oil", "Natural Gas", "Copper", "Aluminium",
-        "Zinc", "Cotton", "Guar", "Turmeric", "Jeera", "Sugar", "Wheat",
+        "Zinc", "Nickel", "Lead", "Guar Seed", "Guar Gum", "Dhaniya", "Cardamom",
+        "Cocudakl", "Pepper", "Chilli", "Cotton", "Guar", "Turmeric", "Jeera", "Sugar", "Wheat",
         "Soybean", "Corn", "Rice", "Mustard", "Palm Oil", "Coffee", "Cocoa",
     ]
 
@@ -1345,8 +1452,7 @@ def write_html(items):
   <div class="status-inner">
     <div><b>Updated:</b> {esc(now)}</div>
     <span>
-      {len(items)} fresh stories · Reuters {reuters_count} ·
-      publisher dates verified for Google-discovered stories
+      {len(items)} stories from the last month · ~ marks an unverified date
     </span>
   </div>
 </div>
@@ -1373,10 +1479,15 @@ def write_html(items):
   <div class="section-head" id="latest">
     <h2>Latest Commodity News</h2>
     <div class="small">
+      <select id="period" style="margin-right:10px;padding:6px 8px">
+        <option value="1">Last 24 hours</option>
+        <option value="7" selected>Last 7 days</option>
+        <option value="31">Last month</option>
+      </select>
       <select id="sourceFilter" style="margin-right:10px;padding:6px 8px;border:1px solid #d9dde4;background:#fff">
         {source_options}
       </select>
-      Showing <span id="visibleCount">{max(0, len(items)-1)}</span> stories
+      Showing <span id="visibleCount">…</span> stories
     </div>
   </div>
 
@@ -1389,8 +1500,7 @@ def write_html(items):
   <div class="footer-inner">
     Headlines, summaries and timestamps belong to their respective publishers.
     This page links users to the original source. Google News is used only for
-    discovery where configured; publisher dates are verified before those stories
-    are displayed.
+    discovery where configured; a ~ marks a date that could not be verified.
   </div>
 </footer>
 
