@@ -211,6 +211,14 @@ for _name, _q in {
     "Gold": "gold price MCX", "Silver": "silver price MCX", "Crude Oil": "crude oil price",
 }.items():
     FEEDS[f"Month - {_name}"] = gnews(f"({_q}) when:30d")
+    FEEDS[f"Week - {_name}"] = gnews(f"({_q}) when:7d")   # keeps the newest items from being crowded out
+
+# Specialist-source searches for the commodities that were thin on the site.
+FEEDS["Lead - SMM"] = gnews("lead site:news.metal.com when:14d")
+FEEDS["Lead - Market"] = gnews('("MCX lead" OR "LME lead" OR "lead ingot" OR "secondary lead" OR "lead concentrate") when:14d')
+FEEDS["Base Metals - Daily"] = gnews('("LME" OR "MCX") (nickel OR zinc OR lead OR copper OR aluminium) (price OR stocks OR futures) when:7d')
+FEEDS["Spices - Daily"] = gnews('(jeera OR cumin OR dhaniya OR coriander OR cardamom OR pepper OR chilli OR turmeric) (price OR mandi OR futures OR auction OR export) when:7d')
+FEEDS["Pulses & Oils - Daily"] = gnews('(chana OR moong OR "soya oil" OR "castor seed" OR "mentha oil" OR guar OR cocudakl) (price OR mandi OR futures OR NCDEX) when:7d')
 
 
 # ---------------------------------------------------------------------
@@ -242,7 +250,7 @@ SPECIFIC_TAGS = {
     "Cocudakl": r"\bcocudakl\b|\bcotton ?seed ?(oil ?)?cake\b",
     "Pepper": r"\bblack pepper\b|\bpepper (prices?|futures|exports?|imports?|crop|output|production|market)\b",
     "Chilli": r"\bchill?i(es|s)?\b",
-    "Lead": r"\blme lead\b|\blead (prices?|futures|ingots?|smelters?|inventor\w+|concentrate|output|metal)\b|\bzinc (and|&) lead\b",
+    "Lead": r"\b(lme|mcx|smm|shfe|ice) lead\b|\b(secondary|primary|refined) lead\b|\blead (ingots?|concentrates?)\b|\blead (prices?|futures|ingots?|smelters?|inventor\w+|concentrate|output|metal)\b|\bzinc (and|&) lead\b",
     "Turmeric": r"\bturmeric\b|\bhaldi\b",
     "Jeera": r"\bjeera\b|\bcumin\b",
     "Sugar": r"\bsugar\b",
@@ -626,7 +634,7 @@ def merge_archive(new, old):
         words = set(re.findall(r"[a-z]{3,}", item["title"].lower()))
         same = per_day.setdefault(day, [])
         if len(same) >= PER_SOURCE_PER_DAY or any(
-            len(words & w) / max(1, len(words | w)) > 0.6 for w in same
+            len(words & w) / max(1, len(words | w)) > 0.8 for w in same
         ):
             continue
         same.append(words)
